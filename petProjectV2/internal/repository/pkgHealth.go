@@ -16,21 +16,21 @@ type LogInfo struct {
 
 func ConnectDB(connStr string) (*pgxpool.Pool, error) {
 
-	Pool, err := pgxpool.New(context.Background(), connStr)
+	pool, err := pgxpool.New(context.Background(), connStr)
 
 	if err != nil {
 		fmt.Println("Не получается подключиться к БД", err)
-		return Pool, err
+		return pool, err
 	}
 
-	err = Pool.Ping(context.Background())
+	err = pool.Ping(context.Background())
 	if err != nil {
 		fmt.Println("Не получается подключиться к БД", err)
-		return Pool, err
+		return pool, err
 
 	}
 
-	return Pool, err
+	return pool, err
 }
 
 func PingDB(Pool *pgxpool.Pool, connString string) {

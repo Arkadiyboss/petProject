@@ -5,16 +5,14 @@ import (
 	"net/http"
 	"petProjectV2/config"
 	"petProjectV2/internal/transport"
-	"petProjectV2/pkg"
+	"petProjectV2/internal/repository"
 )
 
 func main() {
 
 	config := config.LoadConfig()
 
-	connString := fmt.Sprint(config.Db.Adress + ":" + config.Secret.DbSecret + "@db" + config.Db.Port + "/mydb?sslmode=" + config.Db.Sslmode)
-
-	fmt.Println(connString)
+	connString := fmt.Sprint(config.DB.Adress + ":" + config.Secret.DbSecret + "@db" + config.DB.Port + "/mydb?sslmode=" + config.DB.Sslmode)
 
 	pool, err := pkg.ConnectDB(connString)
 

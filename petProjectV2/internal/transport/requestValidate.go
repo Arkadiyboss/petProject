@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"petProjectV2/config"
@@ -9,67 +10,82 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func LoginPasswordValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config, endPoint string) {
+type RequestResult struct {
+	Message      string
+	AccessToken  string
+	RefreshToken string
+}
 
-	if r.Method != http.MethodGet {
-		http.Error(w, "Неверный метод запроса", 400)
+type Handler interface {
+	NewRequestRegister(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
+	NewRequestLogin(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
+	TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
+}
+
+type HandlerApi struct {
+	Handler Handler
+}
+
+func NewHandler() HandlerApi {
+	return HandlerApi{}
+}
+
+func NewRequestRegister(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
+
+	login, password, errCode := LoginPasswordValidate(w, r)
+
+	if errCode != 0 {
+		httpErrCode, errText := FindError(errCode)
+		http.Error(w, errText, httpErrCode)
 		return
 	}
 
-	login, password, ok := r.BasicAuth()
+	respondInterface := auth.NewRequest(config, pool, context.Background())
 
-	if !ok {
-		http.Error(w, "Ошибка парсинга логина и пароля", 500)
+	respond, errCode := respondInterface.UserRegister(login, password)
+
+	if errCode != 0 {
+		httpErrCode, errText := FindError(errCode)
+		http.Error(w, errText, httpErrCode)
 		return
 	}
 
-	if login == "" {
-		http.Error(w, "Login не заполнен", 400)
+	w.Header().Set("Authorization", respond.AccessToken)
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(respond.Message)
+
+}
+
+func NewRequestLogin(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
+
+	login, password, errCode := LoginPasswordValidate(w, r)
+
+	if errCode != 0 {
+		httpErrCode, errText := FindError(errCode)
+		http.Error(w, errText, httpErrCode)
 		return
 	}
-	if password == "" {
-		http.Error(w, "Password не заполнен", 400)
+
+	respondInterface := auth.NewRequest(config, pool, context.Background())
+
+	respond, errCode := respondInterface.UserLogin(login, password, config, pool)
+
+	if errCode != 0 {
+		httpErrCode, errText := FindError(errCode)
+		http.Error(w, errText, httpErrCode)
 		return
 	}
 
-	respondInterface := auth.NewRequest()
-
-	switch endPoint {
-	case "/register":
-
-		respond, errCode := respondInterface.UserRegister(login, password, config, pool)
-
-		if errCode != 0 {
-			httpErrCode, errText := FindError(errCode)
-			http.Error(w, errText, httpErrCode)
-			return
-		}
-
-		w.Header().Set("Authorization", respond.AccessToken)
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(respond.Message)
-
-	case "/login":
-
-		respond, errCode := respondInterface.UserLogin(login, password, config, pool)
-
-		if errCode != 0 {
-			httpErrCode, errText := FindError(errCode)
-			http.Error(w, errText, httpErrCode)
-			return
-		}
-
-		w.Header().Set("Authorization", respond.AccessToken)
-		w.Header().Set("Allow", respond.RefreshToken)
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(respond.Message)
-	}
+	w.Header().Set("Authorization", respond.AccessToken)
+	w.Header().Set("Allow", respond.RefreshToken)
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(respond.Message)
 
 }
 
 func TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
 
-	respondInterface := auth.NewRequest()
+	respondInterface := auth.NewRequest(config, pool, context.Background())
 
 	if r.Method != http.MethodGet {
 		httpErrCode, errText := FindError(4001)
@@ -85,7 +101,7 @@ func TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, c
 		return
 	}
 
-	respond, errCode := respondInterface.Verify(token, config, pool)
+	respond, errCode := respondInterface.Verify(token)
 
 	if errCode != 0 {
 		httpErrCode, errText := FindError(errCode)
@@ -97,4 +113,25 @@ func TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, c
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(respond.Message)
 
+}
+
+func LoginPasswordValidate(w http.ResponseWriter, r *http.Request) (string, string, int) {
+
+	if r.Method != http.MethodGet {
+		return "", "", 400
+	}
+
+	login, password, ok := r.BasicAuth()
+
+	if !ok {
+		return "", "", 500
+	}
+
+	if login == "" {
+		return "", "", 400
+	}
+	if password == "" {
+		return "", "", 400
+	}
+	return login, password, 0
 }

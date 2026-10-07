@@ -9,7 +9,7 @@ var httpError = make(map[int]Errors)
 
 func MakeErrors() {
 
-	httpError[400] = Errors{code:400, text: "неправильный, некорректный запрос"}
+	httpError[400] = Errors{code:400, text: "Неправильный, некорректный запрос"}
 	httpError[4001] = Errors{code:400, text: "Неверный метод запроса"}
 	httpError[4002] = Errors{code:400, text: "Login не заполнен"}
 	httpError[4003] = Errors{code:400, text: "Password не заполнен"}

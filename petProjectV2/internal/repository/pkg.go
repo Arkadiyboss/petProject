@@ -2,16 +2,18 @@ package pkg
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func FindOrdinaryInt(query string, value any, pool *pgxpool.Pool) (int, error){
+
+func FindOrdinaryInt(query string, value any, pool *pgxpool.Pool, ctx context.Context) (int, error){
 
 	var res int
 
-	err := pool.QueryRow(context.Background(), query, value).Scan(&res)
+	err := pool.QueryRow(ctx, query, value).Scan(&res)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return 0, err
@@ -21,7 +23,7 @@ func FindOrdinaryInt(query string, value any, pool *pgxpool.Pool) (int, error){
 	return res, nil
 }
 
-func FindOrdinaryString(query string, value any, pool *pgxpool.Pool) (string, error){
+func FindOrdinaryString(query string, value any, pool *pgxpool.Pool, ctx context.Context) (string, error){
 
 	var res string
 
@@ -39,7 +41,7 @@ func FindMany() {
 
 }
 
-func RegisterUser(login string, envPass string, pool *pgxpool.Pool) (int, error){
+func RegisterUser(login string, envPass string, pool *pgxpool.Pool, ctx context.Context) (int, error){
 
 	query := `INSERT INTO users (login, "passwordHash") VALUES ($1, $2) RETURNING id`
 
@@ -59,7 +61,7 @@ func RegisterUser(login string, envPass string, pool *pgxpool.Pool) (int, error)
 		return id, nil
 }
 
-func UpdateSession(access string, id int, pool *pgxpool.Pool) bool {
+func UpdateSession(access string, id int, pool *pgxpool.Pool, ctx context.Context) bool {
 
 	query := `INSERT INTO session (access_token, user_id) VALUES ($1, $2)`
 
@@ -85,7 +87,7 @@ func VerifyToken(token string, pool *pgxpool.Pool) (string, string, int){
 
 	err := pool.QueryRow(context.Background(), query, token).Scan(&dbLogin, &dbPass)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return "", "", 404
 		}
 		return "", "", 5005

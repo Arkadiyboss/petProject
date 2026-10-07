@@ -7,25 +7,25 @@ import (
 )
 
 type Config struct {
-	Db     db	`json:"db"`
-	Server server	`json:"server"`
-	Jwt    jwt	`json:"jwt"`
+	DB       DB       `json:"db"`
+	Server   server   `json:"server"`
+	JWT      JWT      `json:"jwt"`
 	Password password `json:"password"`
-	Secret secret	`json:"secret"`
+	Secret   secret   `json:"secret"`
 }
 
-type db struct {
+type DB struct {
 	Adress  string `json:"adress"`
 	Port    string `json:"port"`
 	Sslmode string `json:"sslmode"`
 }
 
 type server struct {
-	Port string	`json:"port"`
+	Port string `json:"port"`
 }
 
-type jwt struct {
-	LenghtPass int	`json:"lenghtPass"`
+type JWT struct {
+	LenghtPass int `json:"lenghtPass"`
 }
 
 type password struct {
@@ -34,17 +34,15 @@ type password struct {
 
 type secret struct {
 	JwtSecret string `json:"jwtSecret"`
-	DbSecret string `json:"dbSecret"`
+	DbSecret  string `json:"dbSecret"`
 }
 
 type readSecretPath struct {
-	JwtSecretName string	`json:"jwtName"`
+	JwtSecretName string `json:"jwtName"`
 	DbSecretName  string `json:"dbName"`
 }
 
-
-
-func LoadConfig() *Config{
+func LoadConfig() *Config {
 
 	newConfig := Config{}
 
@@ -67,11 +65,11 @@ func LoadConfig() *Config{
 	return &newConfig
 }
 
-func ReadSecret() (string, string, error){
+func ReadSecret() (string, string, error) {
 
 	newSecret := readSecretPath{}
 
-	byteSecret, err :=os.ReadFile("secret.json")
+	byteSecret, err := os.ReadFile("secret.json")
 
 	if err != nil {
 		fmt.Println("Ошибка чтения секретов: ", err)
@@ -82,19 +80,16 @@ func ReadSecret() (string, string, error){
 
 	if err != nil {
 		fmt.Println("Ошибка парсинга секретов: ", err)
-		return "","", err
+		return "", "", err
 	}
 
 	JwtSecret, DbSecret := ReadEnv(&newSecret)
 
-	
 	return JwtSecret, DbSecret, nil
 
 }
 
-func ReadEnv(newSecret *readSecretPath) (string, string){
-
-
+func ReadEnv(newSecret *readSecretPath) (string, string) {
 
 	JwtSecret := os.Getenv(newSecret.JwtSecretName)
 
@@ -107,7 +102,6 @@ func ReadEnv(newSecret *readSecretPath) (string, string){
 	if DbSecret == "" {
 		panic("Не задан пароль БД")
 	}
-
 
 	return JwtSecret, DbSecret
 
