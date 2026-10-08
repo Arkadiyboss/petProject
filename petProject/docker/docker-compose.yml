@@ -3,7 +3,7 @@ version: '3.8'
 services:
   app:
     build:
-      context:  C:\golang\petProjectV2
+      context:  C:\golang\petProject
       dockerfile: docker/Dockerfile
     ports:
       - "8080:8080"

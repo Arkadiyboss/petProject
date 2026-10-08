@@ -11,15 +11,23 @@ func StartServer(pool *Pgxpool.Pool, config *Config.Config) {
 
 	MakeErrors()
 
+	internal := NewInternal(pool, config)
 
 	Http.HandleFunc("/register", func(w Http.ResponseWriter, r *Http.Request) {
-		NewRequestRegister(w, r, pool, config)
+		hand := NewHandler(w, r, internal)
+		HandlerApi.NewRequestRegister(hand)
 	})
+
+
 	Http.HandleFunc("/login", func(w Http.ResponseWriter, r *Http.Request) {
-		NewRequestLogin(w, r, pool, config)
+		hand := NewHandler(w, r, internal)
+		HandlerApi.NewRequestLogin(hand)
 	})
+
+	
 	Http.HandleFunc("/verify", func(w Http.ResponseWriter, r *Http.Request) {
-		TokenValidate(w, r, pool, config)
+		hand := NewHandler(w, r, internal)
+		HandlerApi.TokenValidate(hand)
 	})
 
 }

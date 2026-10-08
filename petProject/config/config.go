@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/spf13/viper"
 )
 
 type Config struct {
@@ -37,10 +39,10 @@ type secret struct {
 	DbSecret  string `json:"dbSecret"`
 }
 
-type readSecretPath struct {
-	JwtSecretName string `json:"jwtName"`
-	DbSecretName  string `json:"dbName"`
-}
+const (
+	TESTJWTKey = "arkadiy-boss"
+	TESTDBKey  = "123"
+)
 
 func LoadConfig() *Config {
 
@@ -55,54 +57,25 @@ func LoadConfig() *Config {
 
 	json.Unmarshal(byteConfig, &newConfig)
 
-	newConfig.Secret.JwtSecret, newConfig.Secret.DbSecret, err = ReadSecret()
-
-	if err != nil {
-		fmt.Println("Ошибка получения секрета: ")
-		panic(err)
-	}
+	newConfig.Secret.JwtSecret, newConfig.Secret.DbSecret = ReadSecret()
 
 	return &newConfig
 }
 
-func ReadSecret() (string, string, error) {
+func ReadSecret() (string, string) {
 
-	newSecret := readSecretPath{}
+	JWTSecret := os.Getenv("jwtSecret")
 
-	byteSecret, err := os.ReadFile("secret.json")
-
-	if err != nil {
-		fmt.Println("Ошибка чтения секретов: ", err)
-		return "", "", err
+	if JWTSecret == "" {
+		JWTSecret = viper.GetString(TESTJWTKey)
 	}
 
-	err = json.Unmarshal(byteSecret, &newSecret)
+	DBSecret := os.Getenv("dbPass")
 
-	if err != nil {
-		fmt.Println("Ошибка парсинга секретов: ", err)
-		return "", "", err
+	if DBSecret == "" {
+		DBSecret = TESTDBKey
 	}
 
-	JwtSecret, DbSecret := ReadEnv(&newSecret)
-
-	return JwtSecret, DbSecret, nil
-
-}
-
-func ReadEnv(newSecret *readSecretPath) (string, string) {
-
-	JwtSecret := os.Getenv(newSecret.JwtSecretName)
-
-	if JwtSecret == "" {
-		panic("Не задан jwt секрет")
-	}
-
-	DbSecret := os.Getenv(newSecret.DbSecretName)
-
-	if DbSecret == "" {
-		panic("Не задан пароль БД")
-	}
-
-	return JwtSecret, DbSecret
+	return JWTSecret, DBSecret
 
 }

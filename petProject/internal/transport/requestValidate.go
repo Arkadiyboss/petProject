@@ -16,88 +16,106 @@ type RequestResult struct {
 	RefreshToken string
 }
 
-type Handler interface {
-	NewRequestRegister(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
-	NewRequestLogin(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
-	TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config)
+type HandlerApi interface {
+	NewRequestRegister()
+	NewRequestLogin()
+	TokenValidate()
 }
 
-type HandlerApi struct {
-	Handler Handler
+type Handler struct {
+	Response http.ResponseWriter
+	Request  *http.Request
+	Internal Internal
 }
 
-func NewHandler() HandlerApi {
-	return HandlerApi{}
+type Internal struct {
+	Pool   *pgxpool.Pool
+	Config *config.Config
 }
 
-func NewRequestRegister(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
+func NewInternal(pool *pgxpool.Pool, config *config.Config) *Internal {
 
-	login, password, errCode := LoginPasswordValidate(w, r)
+	return &Internal{Pool: pool,
+		Config: config}
+}
+
+func NewHandler(w http.ResponseWriter, r *http.Request, inter *Internal) *Handler {
+
+	NewHand := Handler{Response: w,
+		Request:  r,
+		Internal: *inter}
+
+	return &NewHand
+}
+
+func (h *Handler) NewRequestRegister() {
+
+	login, password, errCode := LoginPasswordValidate(h.Response, h.Request)
 
 	if errCode != 0 {
 		httpErrCode, errText := FindError(errCode)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
-	respondInterface := auth.NewRequest(config, pool, context.Background())
+	respondInterface := auth.NewRequest(h.Internal.Config, h.Internal.Pool, context.Background())
 
 	respond, errCode := respondInterface.UserRegister(login, password)
 
 	if errCode != 0 {
 		httpErrCode, errText := FindError(errCode)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
-	w.Header().Set("Authorization", respond.AccessToken)
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(respond.Message)
+	h.Response.Header().Set("Authorization", respond.AccessToken)
+	h.Response.WriteHeader(http.StatusOK)
+	json.NewEncoder(h.Response).Encode(respond.Message)
 
 }
 
-func NewRequestLogin(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
+func (h *Handler) NewRequestLogin() {
 
-	login, password, errCode := LoginPasswordValidate(w, r)
-
-	if errCode != 0 {
-		httpErrCode, errText := FindError(errCode)
-		http.Error(w, errText, httpErrCode)
-		return
-	}
-
-	respondInterface := auth.NewRequest(config, pool, context.Background())
-
-	respond, errCode := respondInterface.UserLogin(login, password, config, pool)
+	login, password, errCode := LoginPasswordValidate(h.Response, h.Request)
 
 	if errCode != 0 {
 		httpErrCode, errText := FindError(errCode)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
-	w.Header().Set("Authorization", respond.AccessToken)
-	w.Header().Set("Allow", respond.RefreshToken)
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(respond.Message)
+	respondInterface := auth.NewRequest(h.Internal.Config, h.Internal.Pool, context.Background())
+
+	respond, errCode := respondInterface.UserLogin(login, password, h.Internal.Config, h.Internal.Pool)
+
+	if errCode != 0 {
+		httpErrCode, errText := FindError(errCode)
+		http.Error(h.Response, errText, httpErrCode)
+		return
+	}
+
+	h.Response.Header().Set("Authorization", respond.AccessToken)
+	h.Response.Header().Set("Allow", respond.RefreshToken)
+	h.Response.WriteHeader(http.StatusOK)
+	json.NewEncoder(h.Response).Encode(respond.Message)
 
 }
 
-func TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, config *config.Config) {
+func (h *Handler) TokenValidate() {
 
-	respondInterface := auth.NewRequest(config, pool, context.Background())
+	respondInterface := auth.NewRequest(h.Internal.Config, h.Internal.Pool, context.Background())
 
-	if r.Method != http.MethodGet {
+	if h.Request.Method != http.MethodGet {
 		httpErrCode, errText := FindError(4001)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
-	token := r.Header.Get("Authorization")
+	token := h.Request.Header.Get("Authorization")
 
 	if token == "" {
 		httpErrCode, errText := FindError(4006)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
@@ -105,13 +123,13 @@ func TokenValidate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, c
 
 	if errCode != 0 {
 		httpErrCode, errText := FindError(errCode)
-		http.Error(w, errText, httpErrCode)
+		http.Error(h.Response, errText, httpErrCode)
 		return
 	}
 
-	w.Header().Set("Authorization", respond.AccessToken)
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(respond.Message)
+	h.Response.Header().Set("Authorization", respond.AccessToken)
+	h.Response.WriteHeader(http.StatusOK)
+	json.NewEncoder(h.Response).Encode(respond.Message)
 
 }
 

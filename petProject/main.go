@@ -3,12 +3,15 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"petProjectV2/config"
+	pkg "petProjectV2/internal/repository"
 	"petProjectV2/internal/transport"
-	"petProjectV2/internal/repository"
 )
 
 func main() {
+
+	fmt.Println(os.Getenv("jwtSecret"))
 
 	config := config.LoadConfig()
 
