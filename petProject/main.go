@@ -1,17 +1,16 @@
 package main
 
 import (
+	config "better/configs"
+	"better/internal"
+	transport "better/internal/handler"
+	pkg "better/pkg"
+	"context"
 	"fmt"
 	"net/http"
-	"os"
-	"petProjectV2/config"
-	pkg "petProjectV2/internal/repository"
-	"petProjectV2/internal/transport"
 )
 
 func main() {
-
-	fmt.Println(os.Getenv("jwtSecret"))
 
 	config := config.LoadConfig()
 
@@ -28,8 +27,19 @@ func main() {
 
 	go pkg.PingDB(pool, connString)
 
-	transport.StartServer(pool, config)
+	rep := pkg.New(pool, context.Background())
+
+	service := internal.New(config, rep, context.Background())
+
+	inter := transport.NewInternal(pool, config, service)
+
+	transport.StartServer(inter)
 
 	fmt.Println("Сервер запущен")
-	http.ListenAndServe(config.Server.Port, nil)
+	err = http.ListenAndServe(config.Server.Port, nil)
+
+	if err != nil {
+		fmt.Println(err)
+		panic(err)
+	}
 }

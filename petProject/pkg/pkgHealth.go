@@ -9,10 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type LogInfo struct {
-	Error error     `json:"error"`
-	Time  time.Time `json:"time"`
-}
 
 func ConnectDB(connStr string) (*pgxpool.Pool, error) {
 

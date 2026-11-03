@@ -2,24 +2,24 @@ FROM golang:1.27.1 AS builder
 
 WORKDIR /app
 
-COPY go.mod go.sum config.json secret.json ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 
 # Ключевое: CGO_ENABLED=0 → статический бинарник
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o myapp .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/myapp .
 
-FROM alpine:latest
+FROM alpine:3.22
 
 RUN apk --no-cache add ca-certificates tzdata
 
-WORKDIR /root/
-COPY --from=builder /app/myapp .
-COPY --from=builder /app/config.json .
-COPY --from=builder /app/secret.json .
+RUN addgroup -S app && adduser -S -G app app
 
-RUN chmod +x /root/myapp
+WORKDIR /app
+COPY --from=builder /out/myapp /app/myapp
+COPY docker/config.json /app/config.json
+USER app:app
 
 EXPOSE 8080
 
-CMD ["/root/myapp"]
+CMD ["/app/myapp"]
