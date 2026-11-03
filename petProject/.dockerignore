@@ -9,3 +9,5 @@ config.json
 *.exe
 *.test
 coverage*
+
+**/docker.env
