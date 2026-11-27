@@ -1,0 +1,50 @@
+package pkg
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+
+func ConnectDB(connStr string) (*pgxpool.Pool, error) {
+
+	pool, err := pgxpool.New(context.Background(), connStr)
+
+	if err != nil {
+		fmt.Println("Не получается подключиться к БД", err)
+		return pool, err
+	}
+
+	err = pool.Ping(context.Background())
+	if err != nil {
+		fmt.Println("Не получается подключиться к БД", err)
+		return pool, err
+
+	}
+
+	return pool, err
+}
+
+func PingDB(Pool *pgxpool.Pool, connString string) {
+
+	timer := time.NewTicker(1 * time.Minute)
+	defer timer.Stop()
+
+	for range timer.C {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := Pool.Ping(ctx)
+		cancel()
+
+		if err != nil {
+			_, err := json.Marshal(Pool)
+			if err != nil {
+				fmt.Println("Не смог перевести байты в лог")
+			}
+			ConnectDB(connString)
+		}
+	}
+}
