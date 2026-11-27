@@ -48,7 +48,7 @@ func LoadConfig() *Config {
 
 	newConfig := Config{}
 
-	byteConfig, err := os.ReadFile("config.json")
+	byteConfig, err := os.ReadFile("/app/config.json")
 
 	if err != nil {
 		fmt.Println("Ошибка чтения файла: ")

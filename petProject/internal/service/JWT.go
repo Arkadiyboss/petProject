@@ -1,15 +1,15 @@
 package internal
 
 import (
-	pass "better/internal/password"
-	"better/pkg"
+	pass "better/internal/service/password"
+	"better/internal/storage"
 	"context"
 	"errors"
 	"fmt"
 	"math/rand"
 	"time"
 
-	config "better/configs"
+	config "better/internal/config"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -192,6 +192,8 @@ func (r *NewAuth) NewRefreshToken() string {
 	}
 	return refreshToken
 }
+
+
 
 func (r *NewAuth) DecodeAccessToken(token string) (string, error) {
 	secret := r.Config.Secret.JwtSecret

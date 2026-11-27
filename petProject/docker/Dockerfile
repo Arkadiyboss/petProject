@@ -7,7 +7,7 @@ RUN go mod download
 COPY . .
 
 # Ключевое: CGO_ENABLED=0 → статический бинарник
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/myapp .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/myapp ./cmd
 
 FROM alpine:3.22
 

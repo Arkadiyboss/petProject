@@ -1,8 +1,8 @@
 package handler
 
 import (
-	config "better/configs"
-	auth "better/internal"
+	config "better/internal/config"
+	auth "better/internal/service"
 	"context"
 	"encoding/json"
 	"errors"

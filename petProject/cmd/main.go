@@ -1,10 +1,10 @@
 package main
 
 import (
-	config "better/configs"
-	"better/internal"
+	config "better/internal/config"
+	"better/internal/service"
 	transport "better/internal/handler"
-	pkg "better/pkg"
+	pkg "better/internal/storage"
 	"context"
 	"fmt"
 	"net/http"
