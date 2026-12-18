@@ -67,8 +67,6 @@ func (db *DB) TokenVerify(ctx context.Context, login string) (string, time.Time,
 		login,
 	).Scan(&refresh_token, &expires_at)
 
-	fmt.Println(err, 55555)
-
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return refresh_token, expires_at, errUserNotFound

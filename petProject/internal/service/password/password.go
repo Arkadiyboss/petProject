@@ -4,7 +4,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func EncryptPass(pass string) (string, error) {
+func EncryptHash(pass string) (string, error) {
 
 	hashPass, err := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.DefaultCost)
 
@@ -20,7 +20,7 @@ func ValidateHash(first string, second string) error {
 	err := bcrypt.CompareHashAndPassword([]byte(first), []byte(second))
 
 	if err != nil {
-		return errPasswordValidate
+		return errHashValidate
 	}
 	return nil
 

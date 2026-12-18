@@ -163,14 +163,15 @@ func (h *Handler) RefreshTokenValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updatedToken, err := h.UserService.VerifyRefreshToken(r.Context(), token, refresh)
+	updatedAccessToken, updatedRefreshToken, err := h.UserService.VerifyRefreshToken(r.Context(), token, refresh)
 
 	if err != nil {
 		h.RespondWithError(w, err)
 		return
 	}
 
-	resp := Response{AccessToken: token, RefreshToken: updatedToken}
+
+	resp := Response{AccessToken: updatedAccessToken, RefreshToken: updatedRefreshToken}
 
 	byteResp, err := json.Marshal(resp)
 

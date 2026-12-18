@@ -3,5 +3,5 @@ package password
 import "errors"
 
 var (
-	errPasswordValidate = errors.New("Неверный логин или пароль")
+	errHashValidate = errors.New("Данные не совпадают")
 )

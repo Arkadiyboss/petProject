@@ -56,12 +56,11 @@ func (r *NewAuth) UserRegister(ctx context.Context, login string, password strin
 		return 0, errRegisterAlready
 	}
 
-
 	if err != nil {
 		return 0, fmt.Errorf("FindLoginError: %w", err)
 	}
 
-	envPass, err := pass.EncryptPass(password)
+	envPass, err := pass.EncryptHash(password)
 
 	if err != nil {
 		return 0, fmt.Errorf("EncryptPass: %w", err)
@@ -103,13 +102,13 @@ func (r *NewAuth) UserLogin(ctx context.Context, login, password string) (*Token
 
 	JWT.Refresh = r.NewRefreshToken()
 
-	JWT.Access, err = r.NewAccessToken(user)
+	JWT.Access, err = r.NewAccessToken(user.Login)
 
 	if err != nil {
 		return nil, errInternal
 	}
 
-	hashRefresh, err := pass.EncryptPass(JWT.Refresh)
+	hashRefresh, err := pass.EncryptHash(JWT.Refresh)
 
 	if err != nil {
 		return nil, err
@@ -150,60 +149,66 @@ func (r *NewAuth) VerifyAccessToken(ctx context.Context, token string) error {
 
 }
 
-func (r *NewAuth) VerifyRefreshToken(ctx context.Context, access string, refresh string) (string, error) {
+func (r *NewAuth) VerifyRefreshToken(ctx context.Context, access string, refresh string) (string, string, error) {
 
 	login, err := r.DecodeAccessToken(access)
 
 	if err != nil {
 		if errors.Is(err, errTokenExpired) {
-			return "", err
+			return "", "", err
 		}
-		return "", errTokenInvalid
+		return "", "", errTokenInvalid
 	}
 
 	dbRefreshToken, expires_at, err := r.rep.TokenVerify(ctx, login)
 
 	if err != nil {
-		return "", fmt.Errorf("VerifyRefreshToken err: %w", err)
+		return "", "", fmt.Errorf("VerifyRefreshToken err: %w", err)
 	}
 
 	err = pass.ValidateHash(dbRefreshToken, refresh)
 
 	if err != nil {
-		return "", errUserValidate
+		return "", "", errTokenInvalid
 	}
 
 	now := time.Now()
 
 	if now.After(expires_at) {
-		return "", errTokenExpired
+		return "", "", errTokenExpired
 	}
 
-	newToken := r.NewRefreshToken()
-
-	hashRefresh, err := pass.EncryptPass(newToken)
+	newAccessToken, err := r.NewAccessToken(login)
 
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+
+	newRefreshToken := r.NewRefreshToken()
+
+	hashRefresh, err := pass.EncryptHash(newRefreshToken)
+
+	if err != nil {
+		return "", "", err
 	}
 
 	err = r.rep.UpdateRefreshToken(ctx, login, hashRefresh, RefreshTokenLiveTime)
 
 	if err != nil {
-		return "", errInternal
+		return "", "", errInternal
 	}
 
-	return newToken, nil
+	return newAccessToken, newRefreshToken, nil
 }
 
-func (r *NewAuth) NewAccessToken(user *storage.User) (string, error) {
+func (r *NewAuth) NewAccessToken(login string) (string, error) {
 	secret := r.Config.Secret.JwtSecret
 	if secret == "" {
 		return "", errInternal
 	}
 
 	claims := AccessClaims{
-		Login: user.Login,
+		Login: login,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(
 				time.Now().Add(AccessTokenLiveTime),
