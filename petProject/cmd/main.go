@@ -2,38 +2,42 @@ package main
 
 import (
 	config "better/internal/config"
-	"better/internal/service"
 	transport "better/internal/handler"
+	internal "better/internal/service"
 	pkg "better/internal/storage"
-	"context"
 	"fmt"
 	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 
 	config := config.LoadConfig()
 
-	connString := fmt.Sprint(config.DB.Adress + ":" + config.Secret.DbSecret + "@db" + config.DB.Port + "/mydb?sslmode=" + config.DB.Sslmode)
+	connString := config.DB.Adress + config.Secret.DbSecret + config.DB.Host + config.DB.Port + config.DB.Name + config.DB.Sslmode
 
-	pool, err := pkg.ConnectDB(connString)
+	pgxConfig, err := pgxpool.ParseConfig(connString)
+
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	pool, err := pkg.ConnectDB(pgxConfig.ConnString())
 
 	if err != nil {
 		fmt.Println("Не получается подключиться к БД", err)
 		return
 	}
 
-	defer pool.Close()
+	rep := pkg.NewDB(pool)
 
-	go pkg.PingDB(pool, connString)
+	service := internal.New(config, rep)
 
-	rep := pkg.New(pool, context.Background())
+	inter := transport.NewInternal(service)
 
-	service := internal.New(config, rep, context.Background())
-
-	inter := transport.NewInternal(pool, config, service)
-
-	transport.StartServer(inter)
+	inter.StartServer(inter)
 
 	fmt.Println("Сервер запущен")
 	err = http.ListenAndServe(config.Server.Port, nil)

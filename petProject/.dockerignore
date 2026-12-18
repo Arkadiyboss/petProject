@@ -1,13 +1,9 @@
 .git
 .env
 .env.*
-**/.env
-**/.env.*
+docker.env
 secret.json
-**/secret.json
 config.json
 *.exe
 *.test
 coverage*
-
-**/docker.env

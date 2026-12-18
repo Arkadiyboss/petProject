@@ -1,4 +1,4 @@
-package pkg
+package storage
 
 import (
 	"context"
@@ -10,92 +10,86 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Repository interface {
-	UserRegister(string, string, string, time.Duration) (int, error)
-	UserLogin(string) (bool, error)
-	TokenVerify(string) (time.Time, error)
-	TokenLive(string) (bool, error)
-	UserCheckByLogin(string) (*User, error)
-	UpdateAccessToken(string, string, time.Duration) (error)
-}
-
 type DB struct {
 	Pool *pgxpool.Pool
-	Ctx  context.Context
 }
 
 type User struct {
-	Id           int
-	Login        string
-	PasswordHash string
-	access_token string
-	expires_at   time.Time
-	created_at time.Time
+	Id            int
+	Login         string
+	PasswordHash  string
+	refresh_token string
+	expires_at    time.Time
+	created_at    time.Time
 }
 
-func New(Pool *pgxpool.Pool, Ctx context.Context) *DB {
-	return &DB{Pool: Pool,
-		Ctx: Ctx}
+func NewDB(Pool *pgxpool.Pool) *DB {
+	return &DB{Pool: Pool}
 }
 
-func (db *DB) UserRegister(login string, passwordHash string, access_token string, liveTime time.Duration) (int, error) {
+
+
+func (db *DB) UserRegister(ctx context.Context, login string, passwordHash string, refresh_token string, liveTime time.Duration) (int, error) {
 
 	expires_at := time.Now().Add(liveTime)
 
-	query := `INSERT INTO users (login, "passwordHash", access_token, expires_at) VALUES ($1, $2, $3, $4) RETURNING id`
+	query := `INSERT INTO users (login, password_hash, refresh_token, expires_at) VALUES ($1, $2, $3, $4) RETURNING id`
 
 	var id int
 
 	err := db.Pool.QueryRow(
-		db.Ctx,
+		ctx,
 		query,
 		login,
 		passwordHash,
-		access_token,
+		refresh_token,
 		expires_at,
 	).Scan(&id)
 
 	if err != nil {
 		fmt.Println(err)
-		return 0, ErrInternal
+		return 0, fmt.Errorf("UserRegister error %d, %w", err, errInternal)
 	}
 
 	return id, nil
 }
 
-func (db *DB) TokenVerify(accesToken string) (time.Time, error) {
+func (db *DB) TokenVerify(ctx context.Context, login string) (string, time.Time, error) {
 
-	query := `Select expires_at From users WHERE access_token = $1`
+	query := `Select refresh_token, expires_at From users WHERE login = $1`
 
 	var expires_at time.Time
+	var refresh_token string
 
 	err := db.Pool.QueryRow(
-		db.Ctx,
+		ctx,
 		query,
-		accesToken,
-	).Scan(&expires_at)
+		login,
+	).Scan(&refresh_token, &expires_at)
+
+	fmt.Println(err, 55555)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return expires_at, ErrUserNotFound
+			return refresh_token, expires_at, errUserNotFound
 		}
-		return expires_at, ErrInternal
+		return refresh_token, expires_at, errInternal
 	}
 
-	return expires_at, nil
+	return refresh_token, expires_at, nil
 }
 
-func (db *DB) UserCheckByLogin(login string) (*User, error) {
+func (db *DB) UserCheckByLogin(ctx context.Context, login string) (*User, error) {
 
-	query := `Select * From users WHERE login = $1`
+	query := `Select id, login, password_hash, refresh_token, expires_at, created_at From users WHERE login = $1`
 
 	var user User
 
 	err := db.Pool.QueryRow(
-		db.Ctx,
+		ctx,
 		query,
 		login,
-	).Scan(&user.Id,&user.Login,&user.PasswordHash,&user.access_token,&user.expires_at,&user.created_at)
+	).Scan(&user.Id, &user.Login, &user.PasswordHash, &user.refresh_token, &user.expires_at, &user.created_at)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -108,29 +102,33 @@ func (db *DB) UserCheckByLogin(login string) (*User, error) {
 
 }
 
-func (db *DB) UpdateAccessToken(login string, accessToken string, liveTime time.Duration) error {
+func (db *DB) UpdateRefreshToken(ctx context.Context, login string, refresh string, liveTime time.Duration) error {
 
 	expires_at := time.Now().Add(liveTime)
 
-	query := `UPDATE users SET access_token = $1, expires_at = $2 WHERE login = $3`
+	query := `UPDATE users SET refresh_token = $1, expires_at = $2 WHERE login = $3`
 
 	tag, err := db.Pool.Exec(
-		db.Ctx,
+		ctx,
 		query,
-		accessToken,
+		refresh,
 		expires_at,
 		login,
 	)
 
 	if err != nil {
 		fmt.Println(err)
-		return ErrInternal
+		return errInternal
 	}
 
 	if tag.RowsAffected() == 0 {
-		return ErrUserNotFound
+		return errUserNotFound
 	}
 
 	return nil
 
+}
+
+func UserIsFound(err error) bool {
+	return errors.Is(err, errUserNotFound)
 }

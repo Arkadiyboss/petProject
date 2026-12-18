@@ -1,8 +1,7 @@
 package password
 
-
 import "errors"
 
 var (
-	ErrPasswordValidate = errors.New("Неверный логин или пароль")
+	errPasswordValidate = errors.New("Неверный логин или пароль")
 )

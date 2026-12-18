@@ -1,190 +1,238 @@
 package handler
 
 import (
-	config "better/internal/config"
 	auth "better/internal/service"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-
-	"github.com/jackc/pgx/v5/pgxpool"
+	"strings"
 )
 
 type HandlerApi interface {
 	NewRequestRegister()
 	NewRequestLogin()
 	TokenValidate()
+	RefreshTokenValidate()
 	RespondWithError(error)
 }
 
-type Handler struct {
-	Response http.ResponseWriter
-	Request  *http.Request
-	Internal Internal
-	ctx      context.Context
+type UserService interface {
+	UserRegister(context.Context, string, string) (int, error)
+	UserLogin(context.Context, string, string) (*auth.Token, error)
+	VerifyAccessToken(context.Context, string) (*auth.Token, error)
+	VerifyRefreshToken(context.Context, string, string) (string, error)
 }
 
-type Internal struct {
-	Pool   *pgxpool.Pool
-	Config *config.Config
+type Handler struct {
 	UserService auth.NewAuth
 }
 
-
-func NewInternal(pool *pgxpool.Pool, config *config.Config, UserService *auth.NewAuth) *Internal {
-
-	return &Internal{Pool: pool,
-		Config: config,
-	UserService: *UserService,}
+type Response struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
-func NewRequest(w http.ResponseWriter, r *http.Request, inter *Internal) *Handler {
+func NewInternal(UserService *auth.NewAuth) *Handler {
 
-	NewHand := Handler{Response: w,
-		Request:  r,
-		Internal: *inter,}
-
-	return &NewHand
+	return &Handler{
+		UserService: *UserService}
 }
 
-func StartServer(inter *Internal) {
+func (h *Handler) StartServer(inter *Handler) {
 
 	http.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
-		h := NewRequest(w, r, inter)
-		h.NewRequestRegister()
+		h.NewRequestRegister(w, r)
 	})
 
 	http.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		h := NewRequest(w, r, inter)
-		h.NewRequestLogin()
+		h.NewRequestLogin(w, r)
 	})
 
 	http.HandleFunc("/verify", func(w http.ResponseWriter, r *http.Request) {
-		h := NewRequest(w, r, inter)
-		h.TokenValidate()
+		h.TokenValidate(w, r)
+	})
+	http.HandleFunc("/refresh", func(w http.ResponseWriter, r *http.Request) {
+		h.RefreshTokenValidate(w, r)
 	})
 
 }
 
-func (h *Handler) NewRequestRegister() {
+func (h *Handler) NewRequestRegister(w http.ResponseWriter, r *http.Request) {
 
-	login, password, err := LoginPasswordValidate(h.Response, h.Request)
+	login, password, err := LoginPasswordValidate(r)
 
 	if err != nil {
-		h.RespondWithError(err)
+		h.RespondWithError(w, err)
 		return
 	}
 
-	id, err := h.Internal.UserService.UserRegister(login, password)
+	id, err := h.UserService.UserRegister(r.Context(), login, password)
 
 	if err != nil {
-		h.RespondWithError(err)
+		h.RespondWithError(w, err)
 		return
 	}
 
-	h.Response.WriteHeader(http.StatusCreated)
-	json.NewEncoder(h.Response).Encode(id)
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(id)
 
 }
 
-func (h *Handler) NewRequestLogin() {
+func (h *Handler) NewRequestLogin(w http.ResponseWriter, r *http.Request) {
 
-	login, password, err := LoginPasswordValidate(h.Response, h.Request)
+	login, password, err := LoginPasswordValidate(r)
 
 	if err != nil {
-		h.RespondWithError(err)
+		h.RespondWithError(w, err)
 		return
 	}
 
-	token, err := h.Internal.UserService.UserLogin(login, password)
+	token, err := h.UserService.UserLogin(r.Context(), login, password)
 
 	if err != nil {
-		h.RespondWithError(err)
+		h.RespondWithError(w, err)
 		return
 	}
 
-	h.Response.Header().Set("Access-Token", token.Access)
-    h.Response.Header().Set("Refresh-Token", token.Refresh)
-	h.Response.WriteHeader(http.StatusOK)
+	resp := Response{AccessToken: token.Access,
+		RefreshToken: token.Refresh}
+
+	byteResp, err := json.Marshal(resp)
+
+	if err != nil {
+		h.RespondWithError(w, errInternal)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(byteResp)
+	w.WriteHeader(http.StatusOK)
 
 }
 
-func (h *Handler) TokenValidate() {
+func (h *Handler) TokenValidate(w http.ResponseWriter, r *http.Request) {
 
-	token := h.Request.Header.Get("Authorization")
+	prefixToken := r.Header.Get("Authorization")
+
+	token, found := strings.CutPrefix(prefixToken, "BEARER ")
+
+
+	if !found {
+		h.RespondWithError(w, errTokenInvalid)
+		return
+	}
 
 	if token == "" {
-		h.RespondWithError(ErrTokenEmpty)
+		h.RespondWithError(w, errTokenEmpty)
 		return
 	}
 
-	newToken, err := h.Internal.UserService.VerifyAccessToken(token)
+	err := h.UserService.VerifyAccessToken(r.Context(), token)
 
 	if err != nil {
-		h.RespondWithError(err)
+		h.RespondWithError(w, err)
 		return
 	}
 
-	h.Response.Header().Set("Access-Token", newToken.Access)
-	h.Response.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusOK)
 
 }
 
-func LoginPasswordValidate(w http.ResponseWriter, r *http.Request) (string, string, error) {
+func (h *Handler) RefreshTokenValidate(w http.ResponseWriter, r *http.Request) {
 
-	if r.Method != http.MethodGet {
-		return "", "", ErrInvalidMethod
+	if r.Method != http.MethodPost {
+		h.RespondWithError(w, errInvalidMethod)
+		return
+	}
+
+	prefixAccess := r.Header.Get("Authorization")
+	refresh := r.Header.Get("RefreshToken")
+
+	token, found := strings.CutPrefix(prefixAccess, "BEARER ")
+
+
+	if !found {
+		h.RespondWithError(w, errTokenInvalid)
+		return
+	}
+
+
+	if refresh == "" || token == "" {
+		h.RespondWithError(w, errTokenEmpty)
+		return
+	}
+
+	updatedToken, err := h.UserService.VerifyRefreshToken(r.Context(), token, refresh)
+
+	if err != nil {
+		h.RespondWithError(w, err)
+		return
+	}
+
+	resp := Response{AccessToken: token, RefreshToken: updatedToken}
+
+	byteResp, err := json.Marshal(resp)
+
+	if err != nil {
+		h.RespondWithError(w, errInternal)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(byteResp)
+	w.WriteHeader(http.StatusOK)
+
+}
+
+func LoginPasswordValidate(r *http.Request) (string, string, error) {
+
+	if r.Method != http.MethodPost {
+		return "", "", errInvalidMethod
 	}
 
 	login, password, ok := r.BasicAuth()
 
 	if !ok {
-		return "", "", ErrInvalidRequest
+		return "", "", errInvalidRequest
 	}
 
 	if login == "" {
-		return "", "", ErrLoginEmpty
+		return "", "", errLoginEmpty
 	}
 	if password == "" {
-		return "", "", ErrPasswordEmpty
+		return "", "", errPasswordEmpty
 	}
 	return login, password, nil
 
 }
 
-func (h *Handler) RespondWithError(err error) {
+func (h *Handler) RespondWithError(w http.ResponseWriter, err error) {
 
-	status, msg := mapError(err)
+	var status int
+	var msg string
 
-	h.Response.Header().Set("Content-Type", "application/json")
-	h.Response.WriteHeader(status)
-	json.NewEncoder(h.Response).Encode(msg)
+	switch {
+	case auth.IsBussinesError(err):
+		status = http.StatusBadRequest
+		msg = err.Error()
+	case auth.IsInternalError(err):
+		status = http.StatusInternalServerError
+		msg = err.Error()
+	default:
+		status, msg = mapError(err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(msg)
 
 }
 
 func mapError(err error) (int, string) {
 
 	switch {
-	case errors.Is(err, auth.ErrNotFound):
-		return http.StatusNotFound, "user not found"
-	case errors.Is(err, auth.ErrInvalidInfo):
-		return http.StatusUnauthorized, "invalid credentials"
-	case errors.Is(err, auth.ErrRegisterAlready):
-		return http.StatusConflict, "user already exists"
-	case errors.Is(err, auth.ErrTokenExpired):
-		return http.StatusUnauthorized, "token expired"
-	case errors.Is(err, auth.ErrTokenInvalid):
-		return http.StatusUnauthorized, "invalid token"
-	case errors.Is(err, ErrInvalidMethod):
-		return http.StatusBadRequest, "incorect request"
-	case errors.Is(err, ErrInvalidRequest):
-		return http.StatusBadRequest, "incorect request"
-	case errors.Is(err, ErrLoginEmpty):
-		return http.StatusBadRequest, "incorect request"
-	case errors.Is(err, ErrPasswordEmpty):
-		return http.StatusBadRequest, "incorect request"
+	case errors.Is(err, errInvalidMethod) || errors.Is(err, errInvalidRequest) || errors.Is(err, errLoginEmpty) || errors.Is(err, errPasswordEmpty) || errors.Is(err, errTokenEmpty) || errors.Is(err, errTokenInvalid):
+		return http.StatusBadRequest, err.Error()
 	default:
 		fmt.Println(err)
 		return http.StatusInternalServerError, "internal error"

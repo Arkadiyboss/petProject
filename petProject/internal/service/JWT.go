@@ -1,4 +1,4 @@
-package internal
+package service
 
 import (
 	pass "better/internal/service/password"
@@ -6,23 +6,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand"
 	"time"
 
 	config "better/internal/config"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"crypto/rand"
 )
 
-type UserService interface {
-	UserRegister(login, password string) (int, error)
-	UserLogin(login, password string) (*Token, error)
-	VerifyAccessToken(token string) (*Token, error)
+type Repository interface {
+	UserRegister(context.Context, string, string, string, time.Duration) (int, error)
+	TokenVerify(context.Context, string) (string, time.Time, error)
+	UserCheckByLogin(context.Context, string) (*storage.User, error)
+	UpdateRefreshToken(context.Context, string, string, time.Duration) error
 }
 
 type NewAuth struct {
 	Config *config.Config
-	rep    *pkg.DB
+	rep    Repository
 	Ctx    context.Context
 }
 
@@ -39,26 +41,23 @@ type AccessClaims struct {
 	jwt.RegisteredClaims
 }
 
-func New(config *config.Config, rep *pkg.DB, ctx context.Context) *NewAuth {
+func New(config *config.Config, rep Repository) *NewAuth {
 	return &NewAuth{Config: config,
-		rep: rep,
-		Ctx: ctx}
+		rep: rep}
 }
 
-func (r *NewAuth) UserRegister(login string, password string) (int, error) {
+func (r *NewAuth) UserRegister(ctx context.Context, login string, password string) (int, error) {
 
 	var JWT Token
 
-	user, err := r.rep.UserCheckByLogin(login)
+	user, err := r.rep.UserCheckByLogin(ctx, login)
 
 	if user != nil {
-		return 0, ErrRegisterAlready
+		return 0, errRegisterAlready
 	}
 
+
 	if err != nil {
-		if errors.Is(err, pkg.ErrUserNotFound) {
-			return 0, ErrNotFound
-		}
 		return 0, fmt.Errorf("FindLoginError: %w", err)
 	}
 
@@ -70,7 +69,7 @@ func (r *NewAuth) UserRegister(login string, password string) (int, error) {
 
 	JWT.Refresh = r.NewRefreshToken()
 
-	id, err := r.rep.UserRegister(login, envPass, JWT.Refresh, RefreshTokenLiveTime)
+	id, err := r.rep.UserRegister(ctx, login, envPass, JWT.Refresh, RefreshTokenLiveTime)
 
 	if err != nil {
 		return 0, fmt.Errorf("Repository UserRegister error: %w", err)
@@ -79,28 +78,27 @@ func (r *NewAuth) UserRegister(login string, password string) (int, error) {
 	return id, nil
 }
 
-func (r *NewAuth) UserLogin(login, password string) (*Token, error) {
+func (r *NewAuth) UserLogin(ctx context.Context, login, password string) (*Token, error) {
 
 	var JWT Token
 
-	user, err := r.rep.UserCheckByLogin(login)
-
+	user, err := r.rep.UserCheckByLogin(ctx, login)
 
 	if err != nil {
-		if errors.Is(err, pkg.ErrUserNotFound) {
-			return nil, ErrNotFound
+		if storage.UserIsFound(err) {
+			return nil, errUserValidate
 		}
 		return nil, fmt.Errorf("FindLoginError: %w", err)
 	}
 
 	if user == nil {
-		return nil, ErrUserValidate
+		return nil, errUserValidate
 	}
 
-	err = pass.ChechHashPass(user.PasswordHash, password)
+	err = pass.ValidateHash(user.PasswordHash, password)
 
 	if err != nil {
-		return nil, ErrUserValidate
+		return nil, errUserValidate
 	}
 
 	JWT.Refresh = r.NewRefreshToken()
@@ -108,59 +106,100 @@ func (r *NewAuth) UserLogin(login, password string) (*Token, error) {
 	JWT.Access, err = r.NewAccessToken(user)
 
 	if err != nil {
-		return nil, ErrInternal
+		return nil, errInternal
 	}
 
-	err = r.rep.UpdateAccessToken(login, JWT.Refresh, RefreshTokenLiveTime)
+	hashRefresh, err := pass.EncryptPass(JWT.Refresh)
 
 	if err != nil {
-		return nil, ErrInternal
+		return nil, err
+	}
+
+	err = r.rep.UpdateRefreshToken(ctx, login, hashRefresh, RefreshTokenLiveTime)
+
+	if err != nil {
+		return nil, errInternal
 	}
 
 	return &JWT, nil
 
 }
 
-func (r *NewAuth) VerifyAccessToken(token string) (*Token, error) {
-
-	var JWT Token
+func (r *NewAuth) VerifyAccessToken(ctx context.Context, token string) error {
 
 	login, err := r.DecodeAccessToken(token)
 
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
-			return nil, ErrTokenExpired
+		if errors.Is(err, errTokenExpired) {
+			return err
 		}
-		return nil, ErrTokenInvalid
+		return errTokenInvalid
 	}
 
-	user, err := r.rep.UserCheckByLogin(login)
+	user, err := r.rep.UserCheckByLogin(ctx, login)
 
 	if err != nil {
-		return nil, ErrTokenInvalid
+		return errTokenInvalid
 	}
 
 	if user == nil {
-		return nil, ErrTokenInvalid
+		return errTokenInvalid
 	}
 
-	JWT.Access, err = r.NewAccessToken(user)
-
-	if err != nil {
-		if errors.Is(err, pkg.ErrUserNotFound) {
-			return nil, ErrTokenInvalid
-		}
-		return nil, fmt.Errorf("FindLoginError: %w", err)
-	}
-
-	return &JWT, nil
+	return nil
 
 }
 
-func (r *NewAuth) NewAccessToken(user *pkg.User) (string, error) {
+func (r *NewAuth) VerifyRefreshToken(ctx context.Context, access string, refresh string) (string, error) {
+
+	login, err := r.DecodeAccessToken(access)
+
+	if err != nil {
+		if errors.Is(err, errTokenExpired) {
+			return "", err
+		}
+		return "", errTokenInvalid
+	}
+
+	dbRefreshToken, expires_at, err := r.rep.TokenVerify(ctx, login)
+
+	if err != nil {
+		return "", fmt.Errorf("VerifyRefreshToken err: %w", err)
+	}
+
+	err = pass.ValidateHash(dbRefreshToken, refresh)
+
+	if err != nil {
+		return "", errUserValidate
+	}
+
+	now := time.Now()
+
+	if now.After(expires_at) {
+		return "", errTokenExpired
+	}
+
+	newToken := r.NewRefreshToken()
+
+	hashRefresh, err := pass.EncryptPass(newToken)
+
+	if err != nil {
+		return "", err
+	}
+
+	err = r.rep.UpdateRefreshToken(ctx, login, hashRefresh, RefreshTokenLiveTime)
+
+	if err != nil {
+		return "", errInternal
+	}
+
+	return newToken, nil
+}
+
+func (r *NewAuth) NewAccessToken(user *storage.User) (string, error) {
 	secret := r.Config.Secret.JwtSecret
 	if secret == "" {
-		return "", ErrInternal
+		return "", errInternal
 	}
 
 	claims := AccessClaims{
@@ -184,21 +223,22 @@ func (r *NewAuth) NewAccessToken(user *pkg.User) (string, error) {
 
 func (r *NewAuth) NewRefreshToken() string {
 
-	avaliableSymbols := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
-	var refreshToken string
-	for i := 0; i <= r.Config.JWT.LenghtPass-1; i++ {
-		symbol := rand.Intn(cap(avaliableSymbols))
-		refreshToken = refreshToken + avaliableSymbols[symbol]
-	}
+	refreshToken := rand.Text()
+
+	// avaliableSymbols := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
+	// var refreshToken string
+	// for i := 0; i <= r.Config.JWT.LenghtPass-1; i++ {
+	// 	symbol := rand.Intn(cap(avaliableSymbols))
+	// 	refreshToken = refreshToken + avaliableSymbols[symbol]
+	// }
+
 	return refreshToken
 }
-
-
 
 func (r *NewAuth) DecodeAccessToken(token string) (string, error) {
 	secret := r.Config.Secret.JwtSecret
 	if secret == "" {
-		return "", ErrInternal
+		return "", errInternal
 	}
 
 	claims := &AccessClaims{}
@@ -216,14 +256,40 @@ func (r *NewAuth) DecodeAccessToken(token string) (string, error) {
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) &&
 			!errors.Is(err, jwt.ErrTokenSignatureInvalid) {
-			return "", ErrTokenExpired
+			return "", errTokenExpired
 		}
-		return "", ErrTokenInvalid
+		return "", errTokenInvalid
 	}
 
 	if !parsedToken.Valid || claims.Login == "" {
-		return "", ErrTokenInvalid
+		return "", errTokenInvalid
 	}
 
 	return claims.Login, nil
+}
+
+func IsBussinesError(err error) bool {
+
+	switch {
+	case errors.Is(err, errRegisterAlready):
+		return true
+	case errors.Is(err, errUserValidate):
+		return true
+	case errors.Is(err, errTokenInvalid):
+		return true
+	case errors.Is(err, errTokenExpired):
+		return true
+	default:
+		return false
+	}
+
+}
+
+func IsInternalError(err error) bool {
+	switch {
+	case errors.Is(err, errInternal):
+		return true
+	default:
+		return false
+	}
 }

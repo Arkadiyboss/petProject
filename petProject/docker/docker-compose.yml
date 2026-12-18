@@ -11,6 +11,7 @@ services:
     environment:
       jwtSecret: ${JWT_SECRET:?Set JWT_SECRET in docker/.env}
       dbPass: ${DB_PASSWORD:?Set DB_PASSWORD in docker/.env}
+      CONFIG_PATH: ${CONFIG_PATH:?Set CONFIG_PATH in docker/.env}
 
   db:
     image: postgres:15-alpine
@@ -28,7 +29,7 @@ services:
       start_period: 10s
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ../../schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
 
 volumes:
   postgres_data:

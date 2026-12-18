@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-
-	"github.com/spf13/viper"
 )
 
 type Config struct {
@@ -18,7 +16,9 @@ type Config struct {
 
 type DB struct {
 	Adress  string `json:"adress"`
+	Host    string `json:"host"`
 	Port    string `json:"port"`
+	Name    string `json:"name"`
 	Sslmode string `json:"sslmode"`
 }
 
@@ -39,23 +39,28 @@ type secret struct {
 	DbSecret  string `json:"dbSecret"`
 }
 
-const (
-	TESTJWTKey = "arkadiy-boss"
-	TESTDBKey  = "123"
-)
-
 func LoadConfig() *Config {
 
 	newConfig := Config{}
 
-	byteConfig, err := os.ReadFile("/app/config.json")
+	configPath := os.Getenv("CONFIG_PATH")
+	if configPath == "" {
+		configPath = "/app/config.json"
+	}
+
+	byteConfig, err := os.ReadFile(configPath)
 
 	if err != nil {
 		fmt.Println("Ошибка чтения файла: ")
 		panic(err)
 	}
 
-	json.Unmarshal(byteConfig, &newConfig)
+	err = json.Unmarshal(byteConfig, &newConfig)
+
+	if err != nil {
+		fmt.Println("Ошибка json.unmarshal: ", err)
+		panic(err)
+	}
 
 	newConfig.Secret.JwtSecret, newConfig.Secret.DbSecret = ReadSecret()
 
@@ -67,13 +72,13 @@ func ReadSecret() (string, string) {
 	JWTSecret := os.Getenv("jwtSecret")
 
 	if JWTSecret == "" {
-		JWTSecret = viper.GetString(TESTJWTKey)
+		panic("jwtSecret Секрет не заполнен")
 	}
 
 	DBSecret := os.Getenv("dbPass")
 
 	if DBSecret == "" {
-		DBSecret = TESTDBKey
+		panic("dbPass Секрет не заполнен")
 	}
 
 	return JWTSecret, DBSecret

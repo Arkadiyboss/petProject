@@ -15,12 +15,12 @@ func EncryptPass(pass string) (string, error) {
 	return string(hashPass), nil
 }
 
-func ChechHashPass(hashPass string, pass string) error {
+func ValidateHash(first string, second string) error {
 
-	err := bcrypt.CompareHashAndPassword([]byte(hashPass), []byte(pass))
+	err := bcrypt.CompareHashAndPassword([]byte(first), []byte(second))
 
 	if err != nil {
-		return ErrPasswordValidate
+		return errPasswordValidate
 	}
 	return nil
 

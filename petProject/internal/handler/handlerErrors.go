@@ -1,12 +1,13 @@
 package handler
 
-
 import "errors"
 
 var (
-	ErrInvalidMethod  = errors.New("Неверный метод запроса")
-	ErrInvalidRequest = errors.New("Неккоретный запрос")
-	ErrLoginEmpty = errors.New("Логин не заполнен")
-	ErrPasswordEmpty = errors.New("Пароль не заполнен")
-	ErrTokenEmpty = errors.New("Не передан токен")
+	errInvalidMethod  = errors.New("Неверный метод запроса")
+	errInvalidRequest = errors.New("Неккоретный запрос")
+	errLoginEmpty     = errors.New("Логин не заполнен")
+	errPasswordEmpty  = errors.New("Пароль не заполнен")
+	errTokenEmpty     = errors.New("Не передан токен")
+	errInternal       = errors.New("Внутренняя ошибка сервиса")
+	errTokenInvalid   = errors.New("Неверный формат токена")
 )

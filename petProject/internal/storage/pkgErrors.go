@@ -1,10 +1,9 @@
-package pkg
-
+package storage
 
 import "errors"
 
 var (
-	ErrUserExists   = errors.New("Пользователь уже существует")
-	ErrUserNotFound = errors.New("Пользователь не найден")
-	ErrInternal  = errors.New("Внутренняя ошибка")
+	errUserExists   = errors.New("Пользователь уже существует")
+	errUserNotFound = errors.New("Пользователь не найден")
+	errInternal     = errors.New("Внутренняя ошибка")
 )
