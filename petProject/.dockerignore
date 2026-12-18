@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+docker.env
+secret.json
+config.json
+*.exe
+*.test
+coverage*
